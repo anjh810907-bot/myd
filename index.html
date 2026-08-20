@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>오늘의 마음 일기</title>
+    <!-- Tailwind CSS를 가져와 쉽고 예쁜 기본 레이아웃 구성 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- 🔐 보안 및 강력한 암호화를 위해 CryptoJS 라이브러리(AES-256) 추가 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
+
+    <!-- 🌐 단일 파일 환경에서 모듈 번들러 없이 쉽게 사용 가능한 Firebase Compat SDK 추가 -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
+
+    <style>
+        /* 폰트설정: 눈이 편안하고 귀여운 나눔고딕/맑은고딕 계열 */
+        @import url('https://fonts.googleapis.com/css2?family=Nanum+Pen+Script&family=Noto+Sans+KR:wght@300;400;500;700&display=swap');
+        
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #fcfbf7; /* 포근하고 따뜻한 크림빛 미색 배경 */
+        }
+
+        /* 부드러운 파스텔톤 입체 카드를 위한 커스텀 클래스 */
+        .pastel-card {
+            background: #ffffff;
+            border-radius: 24px;
+            box-shadow: 0 10px 30px rgba(229, 222, 208, 0.3);
+            border: 1px solid rgba(243, 237, 224, 0.6);
+        }
+
+        /* 🎙️ 음성 인식 중일 때 버튼이 부드럽게 깜빡이는 효과 (펄스 애니메이션) */
+        @keyframes pulse-light {
+            0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(252, 182, 159, 0.7); }
+            70% { transform: scale(1.03); box-shadow: 0 0 0 10px rgba(252, 182, 159, 0); }
+            100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(252, 182, 159, 0); }
+        }
+        .recording-active {
+            animation: pulse-light 1.5s infinite;
+            background-color: #fed7aa !important; /* 조금 더 짙은 파스텔 주황색 */
+            color: #ea580c !important;
+        }
+
+        /* AI 답변이 나타날 때 자연스럽게 스르륵 떠오르는 애니메이션 */
+        @keyframes fadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(15px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        .fade-in-up {
+            animation: fadeInUp 0.8s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4 sm:p-6">
+
+    <!-- 메인 컨테이너 박스 -->
+    <div class="w-full max-w-xl pastel-card p-6 sm:p-8 space-y-6">
+        
+        <!-- 헤더 영역: 따뜻한 멘트 -->
+        <div class="text-center space-y-2">
+            <span class="text-3xl">🌱</span>
+            <h1 class="text-2xl sm:text-3xl font-bold text-gray-800 tracking-tight" id="main-title">
+                오늘의 하루는 어땠나요?
+            </h1>
+            <p class="text-sm text-gray-400 font-light">마음속에 담아둔 이야기를 들려주세요. 귀를 기울여 드릴게요.</p>
+        </div>
+
+        <!-- 일기 입력창 영역 (textarea) -->
+        <div class="space-y-2">
+            <label for="diary-input" class="block text-sm font-medium text-gray-500">오늘의 이야기</label>
+            <textarea id="diary-input" 
+                class="w-full h-48 p-4 rounded-2xl border border-gray-200 focus:border-orange-200 focus:ring focus:ring-orange-100 focus:ring-opacity-50 text-gray-700 placeholder-gray-300 resize-none transition duration-300 text-base"
+                placeholder="여기에 자유롭게 하루를 적어보세요. 아래 마이크 버튼을 눌러 말로 속삭이셔도 괜찮아요..."></textarea>
+        </div>
+
+        <!-- 버튼 영역 1: 음성 입력 및 분석 요청 -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            
+            <!-- 🎙️ 음성으로 입력하기 버튼 -->
+            <button id="voice-btn" 
+                class="flex items-center justify-center gap-2 h-12 bg-amber-50/70 hover:bg-amber-100 text-amber-700 font-semibold rounded-xl transition duration-300 active:scale-95 border border-amber-100/50">
+                <span id="mic-icon">🎙️</span>
+                <span id="voice-btn-text">음성으로 입력하기</span>
+            </button>
+            
+            <!-- ✨ 분석 요청하기 버튼 -->
+            <button id="analyze-btn" 
+                class="flex items-center justify-center gap-2 h-12 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-700 font-semibold rounded-xl transition duration-300 active:scale-95 border border-emerald-100/50">
+                <span id="sparkle-icon">✨</span>
+                <span id="analyze-btn-text">분석 요청하기</span>
+            </button>
+            
+        </div>
+
+        <!-- 버튼 영역 2: 새로 만들기 및 저장하기 -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-gray-100">
+            
+            <!-- ➕ 새로 만들기 버튼 -->
+            <button id="new-diary-btn" 
+                class="flex items-center justify-center gap-2 h-12 bg-gray-50 hover:bg-gray-100 text-gray-600 font-semibold rounded-xl transition duration-300 active:scale-95 border border-gray-200/60">
+                <span>➕</span>
+                <span>새로 만들기</span>
+            </button>
+            
+            <!-- 💾 저장하기 버튼 -->
+            <button id="save-diary-btn" 
+                class="flex items-center justify-center gap-2 h-12 bg-sky-50 hover:bg-sky-100 text-sky-700 font-semibold rounded-xl transition duration-300 active:scale-95 border border-sky-100/50">
+                <span id="save-icon">💾</span>
+                <span id="save-btn-text">저장하기</span>
+            </button>
+            
+        </div>
+
+        <!-- AI 답변 영역 (기본: 회색 안내 박스) -->
+        <div class="space-y-3 pt-2">
+            <h3 class="text-sm font-semibold text-gray-500 flex items-center gap-1.5">
+                <span>💬</span> AI의 답변
+            </h3>
+            
+            <div id="ai-response-box" 
+                class="min-h-[100px] p-5 rounded-2xl bg-gray-50 border border-gray-100 text-gray-500 text-sm leading-relaxed flex items-center justify-center transition-all duration-500">
+                <p id="ai-response-text" class="text-center">여기에 AI의 답변이 표시됩니다.</p>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- 기능 구현 자바스크립트 코드 -->
+    <script>
+        // --- 1. HTML 요소들 가져오기 ---
+        const diaryInput = document.getElementById('diary-input');
+        const voiceBtn = document.getElementById('voice-btn');
+        const voiceBtnText = document.getElementById('voice-btn-text');
+        const micIcon = document.getElementById('mic-icon');
+        const analyzeBtn = document.getElementById('analyze-btn');
+        const analyzeBtnText = document.getElementById('analyze-btn-text');
+        const newDiaryBtn = document.getElementById('new-diary-btn');
+        const saveDiaryBtn = document.getElementById('save-diary-btn');
+        const saveBtnText = document.getElementById('save-btn-text');
+        const saveIcon = document.getElementById('save-icon');
+        const aiResponseBox = document.getElementById('ai-response-box');
+        const aiResponseText = document.getElementById('ai-response-text');
+
+        // --- 2. Firebase 데이터베이스 및 보안키 설정 ---
+        const firebaseConfig = {
+            apiKey: "AIzaSyDvRW8ElLtLwwEd9Rd5bqU9RUykAzOmLFo",
+            authDomain: "diaries-ajh.firebaseapp.com",
+            projectId: "diaries-ajh",
+            storageBucket: "diaries-ajh.firebasestorage.app",
+            messagingSenderId: "975292603904",
+            appId: "1:975292603904:web:fcd362dc87a09591e082e5"
+        };
+
+        // Firebase를 안전하게 초기화합니다.
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.firestore();
+
+        // 🔐 일기장의 개인정보 보호를 위한 AES 암호화 대칭키
+        const CRYPTO_KEY = "my-secret-diary-encryption-key-1234";
+
+        // 🔑 로컬 개발 환경(localhost:8000) 테스트 시 브라우저에서 직접 구글 공식 API로 안전하게 호출할 API 보안 키
+        const GEMINI_DIRECT_KEY = "AQ.Ab8RN6KdFin0iMf8MKaKFZVHlFe0OYg1OTyxxRGG7TlWIVYUsA";
+
+        // 현재 분석된 대표 감정을 추적하기 위한 변수 (데이터베이스 저장 시 사용)
+        let currentDetectedEmotion = "평온"; 
+
+        // --- 3. Web Speech API (음성 인식) 초기화 및 설정 ---
+        let recognition = null;
+        let isRecording = false; 
+
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+        if (SpeechRecognition) {
+            recognition = new SpeechRecognition();
+            recognition.continuous = true;      
+            recognition.interimResults = true;   
+            recognition.lang = 'ko-KR';          
+
+            recognition.onstart = () => {
+                isRecording = true;
+                voiceBtn.classList.add('recording-active'); 
+                voiceBtnText.innerText = '녹음 중... (종료하려면 터치)';
+                micIcon.innerText = '🔴';
+            };
+
+            recognition.onresult = (event) => {
+                let interimTranscript = ''; 
+                let finalTranscript = '';   
+
+                for (let i = event.resultIndex; i < event.results.length; ++i) {
+                    if (event.results[i].isFinal) {
+                        finalTranscript += event.results[i][0].transcript;
+                    } else {
+                        interimTranscript += event.results[i][0].transcript;
+                    }
+                }
+
+                if (finalTranscript) {
+                    const currentVal = diaryInput.value;
+                    const spacing = (currentVal.length === 0 || currentVal.endsWith(' ')) ? '' : ' ';
+                    diaryInput.value = currentVal + spacing + finalTranscript;
+                }
+            };
+
+            recognition.onerror = (event) => {
+                console.error('음성 인식 오류 발생:', event.error);
+                stopRecording();
+            };
+
+            recognition.onend = () => {
+                stopRecording();
+            };
+        } else {
+            voiceBtn.addEventListener('click', () => {
+                alert('죄송합니다. 현재 브라우저에서는 음성 인식 기능을 지원하지 않아요. (구글 크롬 브라우저 사용을 권장합니다!)');
+            });
+        }
+
+        function stopRecording() {
+            isRecording = false;
+            voiceBtn.classList.remove('recording-active'); 
+            voiceBtnText.innerText = '음성으로 입력하기';
+            micIcon.innerText = '🎙️';
+            if (recognition) {
+                recognition.stop();
+            }
+        }
+
+        if (SpeechRecognition) {
+            voiceBtn.addEventListener('click', () => {
+                if (!isRecording) {
+                    try {
+                        recognition.start();
+                    } catch (error) {
+                        console.error('인식 시작 에러:', error);
+                    }
+                } else {
+                    stopRecording();
+                }
+            });
+        }
+
+
+        // --- 4. 감정 데이터 디자인 테마 연동 맵 ---
+        const emotionsMap = {
+            기쁨: {
+                emoji: '😃 기쁨',
+                colorClass: 'bg-amber-50/70 border-amber-200 text-amber-900'
+            },
+            슬픔: {
+                emoji: '😢 슬픔',
+                colorClass: 'bg-blue-50/70 border-blue-200 text-blue-900'
+            },
+            분노: {
+                emoji: '😡 분노',
+                colorClass: 'bg-rose-50/70 border-rose-200 text-rose-900'
+            },
+            불안: {
+                emoji: '😰 불안',
+                colorClass: 'bg-purple-50/70 border-purple-200 text-purple-900'
+            },
+            평온: {
+                emoji: '🌿 평온',
+                colorClass: 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+            }
+        };
+
+        // --- 5. 생성형 AI(Gemini) API 호출 및 분석 연동 ---
+        // [루트 1]: Vercel 운영 서버리스 함수 엔드포인트를 호출하는 함수
+        async function fetchAIEmotionAnalysis(text) {
+            const response = await fetch('/api/analyze', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ diaryText: text })
+            });
+
+            const contentType = response.headers.get('content-type');
+            if (!response.ok || !contentType || !contentType.includes('application/json')) {
+                throw new Error('Serverless_Not_Active_Or_Error'); 
+            }
+
+            return await response.json(); 
+        }
+
+        // 🌐 [루트 2]: 로컬(localhost) 정적 서버 환경일 때,
+        // 브라우저에서 직접 구글 API 엔드포인트로 통신해 진짜 Gemini 생성 결과를 실시간으로 파싱해오는 함수!
+        async function fetchDirectGeminiAPI(text) {
+            if (!GEMINI_DIRECT_KEY || GEMINI_DIRECT_KEY.trim() === '') {
+                throw new Error('API 키가 비어있습니다. 구글 API 보안키 설정을 확인해 주세요.');
+            }
+
+            // 프롬프트 및 지침 정교화
+            const prompt = `
+            너는 정서적 온기를 전달하는 따뜻하고 다정한 전문 심리 상담가이자 마음 치료사야.
+            사용자가 오늘 쓴 일기 내용을 정독하고 아래 지침에 완벽하게 맞춰서 감정을 분석해줘.
+
+            사용자 일기 내용: "${text}"
+
+            [수행할 필수 임무]:
+            1. 일기 속 주된 감정을 분석해서 다음 5가지 감정 대분류 중 단 1개로만 무조건 분류해줘.
+               카테고리: [기쁨, 슬픔, 분노, 불안, 평온] (다른 단어 사용 절대 금지!)
+            2. 도출된 감정에 공감하고 마음을 위로해주는 마음이 따뜻해지는 손편지를 한글로 '2~3줄' 작성해줘.
+
+            [출력 형식 제한]:
+            마크다운 기호(\`\`\`)나 불필요한 공백 없이, 오직 아래 양식의 순수하고 완벽한 JSON 포맷 하나로만 즉시 대답해줘:
+            {"emotion": "기쁨 또는 슬픔 등 하나", "message": "위로 편지 본문"}
+            `;
+
+            // 💡 [초신 기기 교체 완료]: 신규 계정 가입 시 2.5-flash 모델 서비스가 종료됨에 따라,
+            // 구글 권장 안내에 맞춰 최신 마스터 사양 모델인 'gemini-3.6-flash'로 정밀 업그레이드를 완료했습니다!
+            const url = `https://generativelanguage.googleapis.com/v1/models/gemini-3.6-flash:generateContent?key=${GEMINI_DIRECT_KEY}`;
+            
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    contents: [
+                        { parts: [{ text: prompt }] }
+                    ]
+                })
+            });
+
+            if (!response.ok) {
+                const errText = await response.text();
+                throw new Error(`Google API 호출 실패 (코드: ${response.status}) - ${errText}`);
+            }
+
+            const data = await response.json();
+            
+            // 데이터 수신 확인 검증
+            if (!data.candidates || !data.candidates[0] || !data.candidates[0].content || !data.candidates[0].content.parts[0]) {
+                throw new Error('구글 Gemini API의 응답 구조 분석 실패');
+            }
+
+            let textResponse = data.candidates[0].content.parts[0].text.trim();
+            
+            // Gemini 가 가끔 응답에 마크다운 ```json ... ``` 을 입혀 올 경우를 완벽하게 정제하는 2중 안전 장치
+            textResponse = textResponse.replace(/^```json\s*/i, '').replace(/```$/, '').trim();
+            
+            return JSON.parse(textResponse); 
+        }
+
+        // --- 6. 분석 요청 버튼 클릭 이벤트 ---
+        analyzeBtn.addEventListener('click', async () => {
+            const diaryText = diaryInput.value.trim();
+
+            if (!diaryText) {
+                alert('오늘 하루 어떤 일이 있었는지 단 한 줄이라도 적어주시면, 생성형 AI가 정성 가득한 답변을 드릴게요! 😊');
+                return;
+            }
+
+            // 분석 중 로딩 피드백 UI 활성화
+            analyzeBtn.disabled = true;
+            analyzeBtnText.innerText = 'AI 분석 진행 중...';
+            document.getElementById('sparkle-icon').classList.add('animate-spin');
+            
+            aiResponseBox.className = "min-h-[100px] p-5 rounded-2xl bg-gray-50 border border-gray-100 text-gray-400 text-sm leading-relaxed flex items-center justify-center transition-all duration-500";
+            aiResponseText.innerHTML = `
+                <div class="flex flex-col items-center gap-2">
+                    <div class="w-6 h-6 border-2 border-emerald-400 border-t-transparent rounded-full animate-spin"></div>
+                    <p class="text-xs text-gray-500 mt-1">오늘 보낸 하루의 마음 온도를 정밀하게 들여다보고 있어요...</p>
+                </div>
+            `;
+
+            try {
+                let result;
+                try {
+                    // [시도 1] : 운영/Vercel 백엔드 API 호출을 우선 시도합니다.
+                    result = await fetchAIEmotionAnalysis(diaryText);
+                } catch (vercelErr) {
+                    console.warn("Vercel 서버리스 환경이 아닙니다. 로컬 직접 호출(Direct API) 방식을 개시합니다.");
+                    
+                    // [시도 2] : 로컬 파이썬 서버일 경우 브라우저에서 구글 Gemini API로 직접 통신합니다!
+                    result = await fetchDirectGeminiAPI(diaryText);
+                }
+                
+                // 생성형 AI 응답 데이터 정합성 확인
+                const detectedCategory = result.emotion || '평온';
+                const emotionData = emotionsMap[detectedCategory] || emotionsMap['평온'];
+                
+                currentDetectedEmotion = detectedCategory;
+
+                // AI 답변 상자의 배경을 감정에 맞는 부드러운 파스텔 그라데이션으로 변경
+                aiResponseBox.className = `min-h-[100px] p-6 rounded-2xl border ${emotionData.colorClass} leading-relaxed flex flex-col gap-3 transition-all duration-700 fade-in-up`;
+                
+                aiResponseBox.innerHTML = `
+                    <div class="flex items-center gap-2 font-bold text-base border-b border-black/5 pb-2">
+                        <span>오늘 분석된 마음의 색깔:</span>
+                        <span class="px-2.5 py-0.5 rounded-full bg-white/60 text-sm shadow-sm">${emotionData.emoji}</span>
+                    </div>
+                    <p class="text-sm leading-relaxed whitespace-pre-line font-medium">${result.message}</p>
+                `;
+
+            } catch (error) {
+                console.error("AI 최종 분석에 실패했습니다:", error);
+                
+                aiResponseBox.className = "min-h-[100px] p-5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-sm leading-relaxed flex flex-col items-center justify-center transition-all duration-500";
+                aiResponseText.innerHTML = `
+                    <p class="font-bold text-base text-rose-700">⚠️ 생성형 AI 분석 실패</p>
+                    <p class="text-xs text-rose-600 mt-2 text-center">
+                        원인: ${error.message}<br>
+                        (구글 API 보안키 또는 로컬 네트워크 설정을 확인해 주시고 다시 시도해 주세요!)
+                    </p>
+                `;
+                
+                alert(`생성형 AI(Gemini) 연동 도중 오류가 발생했습니다.\n\n오류 내용: ${error.message}`);
+            } finally {
+                // 로딩 피드백 UI 종료
+                analyzeBtn.disabled = false;
+                analyzeBtnText.innerText = '분석 요청하기';
+                document.getElementById('sparkle-icon').classList.remove('animate-spin');
+            }
+        });
+
+
+        // --- 7. 새로 만들기 버튼 클릭 이벤트 ---
+        newDiaryBtn.addEventListener('click', () => {
+            stopRecording();
+
+            diaryInput.value = '';
+            currentDetectedEmotion = "평온";
+
+            aiResponseBox.className = "min-h-[100px] p-5 rounded-2xl bg-gray-50 border border-gray-100 text-gray-500 text-sm leading-relaxed flex items-center justify-center transition-all duration-500";
+            aiResponseBox.innerHTML = `<p id="ai-response-text" class="text-center">여기에 AI의 답변이 표시됩니다.</p>`;
+            
+            alert('일기장이 새롭게 비워졌습니다. 새로운 마음으로 오늘의 이야기를 채워보세요! ✨');
+        });
+
+
+        // --- 9. 저장하기 버튼 클릭 이벤트 및 Firestore 연동 ---
+        saveDiaryBtn.addEventListener('click', async () => {
+            const diaryText = diaryInput.value.trim();
+
+            if (!diaryText) {
+                alert('저장할 일기 내용이 비어있어요. 소중한 하루의 순간을 먼저 기록해 주세요! 📝');
+                return;
+            }
+
+            saveDiaryBtn.disabled = true;
+            saveBtnText.innerText = '안전하게 저장 중...';
+            saveIcon.innerText = '🔒'; 
+
+            try {
+                // 저장하기 직전에도 만약 감정 분석이 미완료 상태라면 로컬 분석 엔진으로 판독
+                if (currentDetectedEmotion === "평온" && !aiResponseBox.classList.contains('fade-in-up')) {
+                    analyzeEmotionLocalFallback(diaryText);
+                }
+
+                // 🔐 [보안 규칙 8번 준수] : 개인정보 및 사생활 보호를 위해 AES-256 알고리즘으로 암호화
+                const encryptedContent = CryptoJS.AES.encrypt(diaryText, CRYPTO_KEY).toString();
+
+                const emotionData = emotionsMap[currentDetectedEmotion] || emotionsMap['평온'];
+
+                // Firestore 데이터베이스 'diaries' 컬렉션에 새 문서로 전송
+                db.collection("diaries").add({
+                    encryptedContent: encryptedContent,                  
+                    emotion: emotionData.emoji,                          
+                    createdAt: firebase.firestore.FieldValue.serverTimestamp() 
+                })
+                .then((docRef) => {
+                    console.log("Firebase 저장 성공! 문서 ID: ", docRef.id);
+                    alert(`💌 일기가 파이어베이스에 성공적으로 안전하게 저장되었습니다!\n\n(보안을 위해 본문은 강력하게 암호화되어 데이터베이스에 수록되었습니다. 안심하셔도 좋습니다.)`);
+                    
+                    saveDiaryBtn.disabled = false;
+                    saveBtnText.innerText = '저장하기';
+                    saveIcon.innerText = '💾';
+                })
+                .catch((error) => {
+                    console.error("Firebase 저장 실패:", error);
+                    alert("죄송합니다. 파이어베이스에 일기를 보관하는 도중 오류가 발생했습니다.\n" + error.message);
+                    
+                    saveDiaryBtn.disabled = false;
+                    saveBtnText.innerText = '저장하기';
+                    saveIcon.innerText = '💾';
+                });
+
+            } catch (err) {
+                console.error("암호화 처리 중 예상치 못한 에러:", err);
+                alert("일기 암호화 처리 중 예상치 못한 에러가 발생했습니다.");
+                saveDiaryBtn.disabled = false;
+                saveBtnText.innerText = '저장하기';
+                saveIcon.innerText = '💾';
+            }
+        });
+
+    </script>
+</body>
+</html>

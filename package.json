@@ -1,0 +1,13 @@
+{
+  "name": "emotion-diary",
+  "version": "1.0.0",
+  "description": "생성형 AI(Gemini)와 파이어베이스를 연동한 포근한 감정 일기장",
+  "main": "index.html",
+  "scripts": {
+    "start": "python -m http.server 8000"
+  },
+  "dependencies": {
+    "@google/generative-ai": "^0.11.0",
+    "dotenv": "^16.4.5"
+  }
+}
